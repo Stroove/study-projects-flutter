@@ -1,0 +1,29 @@
+name: study_projects
+description: "Учебное приложение для совместной работы над проектами и задачами."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  firebase_core: 4.2.1
+  firebase_messaging: 16.0.4
+  flutter:
+    sdk: flutter
+  flutter_local_notifications: ^23.0.4
+  flutter_localizations:
+    sdk: flutter
+  http: ^1.6.0
+  material_ui: ^1.1.0
+  shared_preferences: ^2.5.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/firebase_config.json
