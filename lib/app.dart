@@ -1,3 +1,4 @@
+import 'screens/app_shell.dart';
 import 'package:material_ui/material_ui.dart';
 import 'screens/auth/login_screen.dart';
 import 'services/session.dart';
@@ -20,7 +21,7 @@ class _StudyProjectsAppState extends State<StudyProjectsApp> {
       title: 'Учебные проекты', theme: AppTheme.light,
       home: session.starting
         ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-        : session.signedIn ? Scaffold(appBar: AppBar(title: const Text('Личный кабинет')), body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(session.user?['name'] ?? ''), TextButton(onPressed: session.logout, child: const Text('Выйти'))]))) : LoginScreen(session: session),
+        : session.signedIn ? AppShell(session: session) : LoginScreen(session: session),
     ),
   );
 }
