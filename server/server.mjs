@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { randomUUID, randomBytes } from "node:crypto";
 import { db, transaction } from "./database.mjs";
+import { enqueuePush, startPushWorker, pushConfigured } from "./push.mjs";
 import {
   secret,
   hash,
@@ -69,14 +70,16 @@ function taskFields(body, projectId) {
   ];
 }
 function notify(taskId, userId, title) {
+  const notificationId = randomUUID();
   run(
     "INSERT INTO notifications VALUES (?, ?, ?, ?, ?, 0)",
-    randomUUID(),
+    notificationId,
     userId,
     taskId,
     title,
     new Date().toISOString(),
   );
+  enqueuePush(notificationId, userId);
 }
 function snapshot(user) {
   const projects = all(
@@ -94,6 +97,7 @@ function snapshot(user) {
       name: user.name,
       email: user.email,
       notifications: Boolean(user.notifications),
+      pushConfigured,
     },
     projects,
     members: all(
@@ -115,7 +119,7 @@ function snapshot(user) {
 }
 function route(method, path, body, token) {
   if (method === "GET" && path === "/health")
-    return { service: "study-projects", version: 1 };
+    return { service: "study-projects", version: 1, pushConfigured };
   if (method === "POST" && path === "/register") {
     const address = email(body.email);
     assert(
@@ -167,6 +171,52 @@ function route(method, path, body, token) {
   );
   if (!user) return { unauthorized: true };
   if (method === "GET" && path === "/state") return snapshot(user);
+  if (method === "POST" && path === "/devices") {
+    const registrationId = requireText(
+      body.registrationId,
+      "Идентификатор устройства",
+      4096,
+    );
+    transaction(() => {
+      run(
+        "DELETE FROM push_jobs WHERE registration_id=? AND notification_id IN (SELECT id FROM notifications WHERE user_id<>?)",
+        registrationId,
+        user.id,
+      );
+      run(
+        `INSERT INTO devices VALUES (?,?,?) ON CONFLICT(registration_id)
+      DO UPDATE SET user_id=excluded.user_id,session_token=excluded.session_token`,
+        registrationId,
+        user.id,
+        token,
+      );
+    });
+    return { ok: true };
+  }
+  if (method === "POST" && path === "/push/test") {
+    assert(
+      pushConfigured,
+      "Добавьте ключ Firebase на сервер и перезапустите его",
+    );
+    assert(user.notifications, "Уведомления выключены в настройках");
+    assert(
+      one(
+        "SELECT 1 FROM devices WHERE user_id=? AND session_token=?",
+        user.id,
+        token,
+      ),
+      "Устройство ещё не зарегистрировано для push",
+    );
+    const task = one(
+      "SELECT id FROM tasks WHERE assignee_id=? LIMIT 1",
+      user.id,
+    );
+    assert(task, "Сначала создайте задачу и назначьте её себе");
+    transaction(() =>
+      notify(task.id, user.id, "Проверка push. Нажмите, чтобы открыть задачу"),
+    );
+    return { ok: true };
+  }
   if (method === "POST" && path === "/logout") {
     run("DELETE FROM sessions WHERE token=?", token);
     return { ok: true };
@@ -186,6 +236,12 @@ function route(method, path, body, token) {
       Number(body.notifications),
       user.id,
     );
+    if (!body.notifications) {
+      run(
+        "DELETE FROM push_jobs WHERE notification_id IN (SELECT id FROM notifications WHERE user_id=?)",
+        user.id,
+      );
+    }
     return { ok: true };
   }
   if (method === "POST" && path === "/projects") {
@@ -262,6 +318,7 @@ function route(method, path, body, token) {
   }
   throw new Error("Операция не найдена");
 }
+startPushWorker();
 const server = createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   try {

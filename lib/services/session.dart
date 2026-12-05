@@ -3,9 +3,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
 import 'api.dart';
+import 'push_service.dart';
 
 class Session extends ChangeNotifier {
   final api = Api();
+  late final push = PushService(api);
   bool starting = true;
   String? startupError;
   Json? user;
@@ -20,9 +22,13 @@ class Session extends ChangeNotifier {
     starting = true;
     startupError = null;
     notifyListeners();
+    await push.initialize();
     api.token = (await SharedPreferences.getInstance()).getString('session');
     try {
-      if (api.token != null) await refresh();
+      if (api.token != null) {
+        await refresh();
+        if (signedIn) await push.connect(userId);
+      }
     } catch (error) {
       startupError = error.toString();
     }
@@ -37,6 +43,7 @@ class Session extends ChangeNotifier {
       throw ApiException('Не удалось открыть сессию. Войдите заново');
     }
     await (await SharedPreferences.getInstance()).setString('session', token);
+    await push.connect(userId);
   }
 
   Future<void> refresh() async {
@@ -79,8 +86,15 @@ class Session extends ChangeNotifier {
     }
   }
 
+  @override
+  void dispose() {
+    push.dispose();
+    super.dispose();
+  }
+
   Future<void> clear() async {
     api.token = null;
+    await push.disconnect();
     user = null;
     projects = [];
     members = [];

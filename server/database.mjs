@@ -48,3 +48,36 @@ export function transaction(action) {
     throw error;
   }
 }
+
+// CREATE IF NOT EXISTS also upgrades databases created before push support.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS devices (
+    registration_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    session_token TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE
+  );
+  CREATE TABLE IF NOT EXISTS push_jobs (
+    notification_id TEXT NOT NULL REFERENCES notifications(id),
+    registration_id TEXT NOT NULL REFERENCES devices(registration_id) ON DELETE CASCADE,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (notification_id, registration_id)
+  );
+`);
+
+if (
+  db
+    .prepare("PRAGMA table_info(devices)")
+    .all()
+    .some((column) => column.name === "fid")
+) {
+  db.exec("ALTER TABLE devices RENAME COLUMN fid TO registration_id");
+}
+if (
+  db
+    .prepare("PRAGMA table_info(push_jobs)")
+    .all()
+    .some((column) => column.name === "device_fid")
+) {
+  db.exec("ALTER TABLE push_jobs RENAME COLUMN device_fid TO registration_id");
+}
